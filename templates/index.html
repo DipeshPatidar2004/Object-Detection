@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- SEO -->
+  <title>YOLOv8 Object Detector — Real-Time AI Detection</title>
+  <meta name="description"
+        content="Upload an image and instantly detect objects using the YOLOv8 nano model. Powered by Ultralytics, Flask, and OpenCV." />
+  <meta name="keywords" content="YOLOv8, object detection, AI, Flask, OpenCV, deep learning" />
+
+  <!-- Favicon (inline SVG as data URI) -->
+  <link rel="icon"
+        href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>" />
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════
+     LOADING OVERLAY
+════════════════════════════════════════════════════ -->
+<div id="loaderOverlay" class="loader-overlay" role="status" aria-live="polite">
+  <div class="spinner" aria-hidden="true"></div>
+  <p class="loader-text">
+    Running YOLOv8 detection<span class="loader-dots"></span>
+  </p>
+</div>
+
+<!-- ══════════════════════════════════════════════════
+     MAIN LAYOUT
+════════════════════════════════════════════════════ -->
+<div class="container">
+
+  <!-- Header -->
+  <header class="header">
+    <div class="badge">🎯 &nbsp;Powered by YOLOv8 Nano</div>
+    <h1>Real-Time Object Detection</h1>
+    <p>Upload any image and let AI identify every object — with bounding boxes,
+       labels, and confidence scores — in under a second.</p>
+  </header>
+
+  <!-- ── Upload Card ──────────────────────────────── -->
+  <section class="card" aria-label="Upload Section">
+
+    <!-- Drag-and-drop zone -->
+    <div id="uploadZone" class="upload-zone"
+         role="button" tabindex="0"
+         aria-label="Click or drag an image here to upload">
+
+      <div class="upload-icon" aria-hidden="true">📷</div>
+      <h3>Drag &amp; Drop your image here</h3>
+      <p>Supports JPG, PNG, WEBP, BMP — up to 16 MB</p>
+      <label for="fileInput" class="upload-browse">Browse files</label>
+      <input id="fileInput" type="file"
+             accept=".jpg,.jpeg,.png,.webp,.bmp"
+             style="display:none" aria-hidden="true" />
+
+      <!-- File selected pill -->
+      <div id="fileInfo" class="file-info" aria-live="polite">
+        <span>📎</span>
+        <span id="fileName">No file</span>
+      </div>
+    </div>
+
+    <!-- Confidence threshold -->
+    <div class="settings-row">
+      <label for="confidenceSlider">Confidence Threshold</label>
+      <div class="slider-wrap">
+        <input id="confidenceSlider"
+               type="range" min="5" max="95" value="40" step="1"
+               aria-label="Confidence threshold percentage" />
+        <span id="confidenceValue" class="slider-value">40%</span>
+      </div>
+    </div>
+
+    <!-- Alert area -->
+    <div id="alertArea" aria-live="assertive"></div>
+
+    <!-- Action buttons -->
+    <div class="action-row">
+      <button id="detectBtn" class="btn btn-primary btn-lg" disabled
+              aria-label="Start object detection">
+        <span>🔍</span> Detect Objects
+      </button>
+      <button id="clearBtn" class="btn btn-danger" disabled
+              aria-label="Clear and reset">
+        <span>✕</span> Clear
+      </button>
+    </div>
+  </section>
+
+  <!-- ── Results Section ──────────────────────────── -->
+  <section id="resultsSection" class="results-section"
+           aria-label="Detection Results" aria-live="polite">
+
+    <!-- Stats chips -->
+    <div class="stats-bar" id="statsBar">
+      <div class="stat-chip">
+        <span class="stat-icon">📦</span>
+        <span class="stat-value" id="statObjects">0</span>
+        <span class="stat-label">Objects found</span>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-icon">⚡</span>
+        <span class="stat-value" id="statTime">0 ms</span>
+        <span class="stat-label">Inference time</span>
+      </div>
+      <div class="stat-chip">
+        <span class="stat-icon">🎯</span>
+        <span class="stat-value" id="statThreshold">40%</span>
+        <span class="stat-label">Confidence threshold</span>
+      </div>
+    </div>
+
+    <!-- Image comparison grid -->
+    <div class="results-grid">
+
+      <!-- Original image card -->
+      <article class="card img-card">
+        <div class="img-card-header">
+          <div class="img-card-title">
+            <span class="img-dot original"></span>
+            Original Image
+          </div>
+        </div>
+        <div class="img-wrap">
+          <img id="originalImg" src="" alt="Original uploaded image"
+               style="display:none" />
+          <div id="originalPlaceholder" class="img-placeholder">
+            <span>🖼️</span>
+            <span>No image uploaded</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Detected image card -->
+      <article class="card img-card">
+        <div class="img-card-header">
+          <div class="img-card-title">
+            <span class="img-dot detected"></span>
+            Detected Output
+          </div>
+          <a id="downloadBtn" class="btn btn-success btn-sm"
+             href="#" download style="display:none"
+             aria-label="Download detected image">
+            ⬇ Download
+          </a>
+        </div>
+        <div class="img-wrap">
+          <img id="outputImg" src="" alt="Detection output with bounding boxes"
+               style="display:none" />
+          <div id="outputPlaceholder" class="img-placeholder">
+            <span>🔍</span>
+            <span>Detection result will appear here</span>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <!-- Detection list card -->
+    <div class="card detections-card">
+      <div class="detections-header">
+        <h3>
+          <span>🏷️</span>
+          Detected Objects
+          <span id="countBadge" class="count-badge">0</span>
+        </h3>
+      </div>
+      <div id="detectionsList" class="detections-list">
+        <!-- Items injected by JS -->
+      </div>
+    </div>
+
+  </section><!-- /results -->
+
+  <!-- Footer -->
+  <footer class="footer">
+    <p>
+      Built with ❤️ using
+      <a href="https://ultralytics.com/yolov8" target="_blank" rel="noopener">YOLOv8</a>,
+      <a href="https://flask.palletsprojects.com/" target="_blank" rel="noopener">Flask</a> &amp;
+      <a href="https://opencv.org/" target="_blank" rel="noopener">OpenCV</a>
+      &nbsp;·&nbsp; Model: <strong>yolov8n.pt</strong> (COCO 80 classes)
+    </p>
+  </footer>
+
+</div><!-- /container -->
+
+<!-- ══════════════════════════════════════════════════
+     JAVASCRIPT
+════════════════════════════════════════════════════ -->
+<script>
+"use strict";
+
+// ── Element refs ───────────────────────────────────────────────
+const uploadZone       = document.getElementById('uploadZone');
+const fileInput        = document.getElementById('fileInput');
+const fileInfo         = document.getElementById('fileInfo');
+const fileNameEl       = document.getElementById('fileName');
+const confidenceSlider = document.getElementById('confidenceSlider');
+const confidenceValue  = document.getElementById('confidenceValue');
+const detectBtn        = document.getElementById('detectBtn');
+const clearBtn         = document.getElementById('clearBtn');
+const alertArea        = document.getElementById('alertArea');
+const loaderOverlay    = document.getElementById('loaderOverlay');
+const resultsSection   = document.getElementById('resultsSection');
+const originalImg      = document.getElementById('originalImg');
+const outputImg        = document.getElementById('outputImg');
+const downloadBtn      = document.getElementById('downloadBtn');
+const detectionsList   = document.getElementById('detectionsList');
+const originalPlaceholder = document.getElementById('originalPlaceholder');
+const outputPlaceholder   = document.getElementById('outputPlaceholder');
+const statObjects      = document.getElementById('statObjects');
+const statTime         = document.getElementById('statTime');
+const statThreshold    = document.getElementById('statThreshold');
+const countBadge       = document.getElementById('countBadge');
+
+let selectedFile = null;
+
+// ── Confidence slider ──────────────────────────────────────────
+function updateSlider() {
+  const pct = confidenceSlider.value;
+  confidenceValue.textContent = pct + '%';
+  confidenceSlider.style.setProperty('--slider-pct', pct + '%');
+}
+confidenceSlider.addEventListener('input', updateSlider);
+updateSlider(); // init
+
+// ── File selection helpers ─────────────────────────────────────
+function setFile(file) {
+  if (!file) return;
+  selectedFile = file;
+  fileNameEl.textContent = file.name;
+  fileInfo.classList.add('visible');
+  detectBtn.disabled = false;
+  clearBtn.disabled  = false;
+  clearAlert();
+}
+
+function clearAll() {
+  selectedFile       = null;
+  fileInput.value    = '';
+  fileInfo.classList.remove('visible');
+  detectBtn.disabled = true;
+  clearBtn.disabled  = true;
+  clearAlert();
+  resultsSection.classList.remove('visible');
+  originalImg.style.display    = 'none';
+  outputImg.style.display      = 'none';
+  downloadBtn.style.display    = 'none';
+  originalPlaceholder.style.display = 'flex';
+  outputPlaceholder.style.display   = 'flex';
+  detectionsList.innerHTML = '';
+}
+
+// ── Drag-and-drop ──────────────────────────────────────────────
+uploadZone.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  uploadZone.classList.add('drag-over');
+});
+uploadZone.addEventListener('dragleave', () => {
+  uploadZone.classList.remove('drag-over');
+});
+uploadZone.addEventListener('drop', (e) => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) setFile(file);
+});
+
+// Click on zone opens file picker (but not when clicking the browse label itself)
+uploadZone.addEventListener('click', (e) => {
+  if (e.target !== document.querySelector('.upload-browse')) {
+    fileInput.click();
+  }
+});
+uploadZone.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') fileInput.click();
+});
+
+fileInput.addEventListener('change', () => {
+  if (fileInput.files.length) setFile(fileInput.files[0]);
+});
+
+clearBtn.addEventListener('click', clearAll);
+
+// ── Alerts ────────────────────────────────────────────────────
+function showAlert(message, type = 'error') {
+  const icon = type === 'success' ? '✅' : '❌';
+  alertArea.innerHTML = `
+    <div class="alert alert-${type}" role="alert">
+      <span class="alert-icon">${icon}</span>
+      <span>${message}</span>
+    </div>`;
+}
+function clearAlert() { alertArea.innerHTML = ''; }
+
+// ── Detection list renderer ────────────────────────────────────
+function renderDetections(detections) {
+  if (!detections || detections.length === 0) {
+    detectionsList.innerHTML = `
+      <div class="detection-item">
+        <span style="color:var(--text-muted); font-size:.9rem; width:100%; text-align:center; padding:8px 0;">
+          No objects detected above the confidence threshold.
+        </span>
+      </div>`;
+    return;
+  }
+
+  detectionsList.innerHTML = detections.map((det, i) => `
+    <div class="detection-item">
+      <div class="det-rank">${i + 1}</div>
+      <div class="det-info">
+        <div class="det-label">${det.label}</div>
+        <div class="det-bbox">
+          bbox [${det.bbox.join(', ')}]
+        </div>
+      </div>
+      <div class="conf-bar-wrap">
+        <div class="conf-label">${det.confidence}%</div>
+        <div class="conf-bar">
+          <div class="conf-bar-fill" style="width:${det.confidence}%"></div>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── Detect button ──────────────────────────────────────────────
+detectBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+
+  // Build form data
+  const formData = new FormData();
+  formData.append('file', selectedFile);
+  formData.append('confidence', (parseInt(confidenceSlider.value) / 100).toFixed(2));
+
+  // Show loader, disable button
+  loaderOverlay.classList.add('active');
+  detectBtn.disabled = true;
+  clearAlert();
+
+  try {
+    const response = await fetch('/detect', {
+      method: 'POST',
+      body: formData,
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || `Server error ${response.status}`);
+    }
+
+    // ── Populate stats ─────────────────────────────────────────
+    statObjects.textContent   = data.object_count;
+    statTime.textContent      = (data.inference_time * 1000).toFixed(0) + ' ms';
+    statThreshold.textContent = confidenceSlider.value + '%';
+    countBadge.textContent    = data.object_count;
+
+    // ── Show original image ────────────────────────────────────
+    originalImg.src                    = data.uploaded_url + '?t=' + Date.now();
+    originalImg.style.display          = 'block';
+    originalPlaceholder.style.display  = 'none';
+
+    // ── Show detected output ───────────────────────────────────
+    outputImg.src                    = data.output_url + '?t=' + Date.now();
+    outputImg.style.display          = 'block';
+    outputPlaceholder.style.display  = 'none';
+
+    // ── Download button ────────────────────────────────────────
+    downloadBtn.href          = `/download/${data.output_filename}`;
+    downloadBtn.style.display = 'inline-flex';
+
+    // ── Detections list ────────────────────────────────────────
+    renderDetections(data.detections);
+
+    // ── Reveal results section ─────────────────────────────────
+    resultsSection.classList.add('visible');
+    resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+    showAlert(
+      `✨ Detected <strong>${data.object_count}</strong> object${data.object_count !== 1 ? 's' : ''}` +
+      ` in <strong>${(data.inference_time * 1000).toFixed(0)} ms</strong>.`,
+      'success'
+    );
+
+  } catch (err) {
+    showAlert(err.message || 'An unexpected error occurred. Please try again.');
+  } finally {
+    loaderOverlay.classList.remove('active');
+    detectBtn.disabled = false;
+  }
+});
+</script>
+
+</body>
+</html>
